@@ -1,0 +1,61 @@
+name: Promote tested Salary 1.4.1
+on: workflow_dispatch
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+concurrency: salary-play
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require verified build with unchanged sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: 50105239390
+          TEST_RUN: 50108194563
+          DIGEST: 9f914f8691591fbe9de0cc5b0fce65bf42b4937b58032d2d27c160b3d238208f
+        run: |
+          [[ "$BUILD" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD" > "$RUNNER_TEMP/run.json"
+          jq -e '.conclusion=="success" and .head_branch=="main" and .path==".github/workflows/play-wif.yml" and .event=="workflow_dispatch"' "$RUNNER_TEMP/run.json"
+          [[ "$TEST_RUN" =~ ^[0-9]+$ && "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN" | jq -e '.conclusion=="success" and .head_branch=="main" and .path==".github/workflows/startup.yml"'
+          gh run view "$TEST_RUN" --log > "$RUNNER_TEMP/verified-test.log"
+          grep -F "$DIGEST  candidate/app-release.aab" "$RUNNER_TEMP/verified-test.log"
+          grep -F "CHECK all synthetic finance preferences survived signed upgrade byte-for-byte" "$RUNNER_TEMP/verified-test.log"
+          grep -F "CHECK budget screen clean" "$RUNNER_TEMP/verified-test.log"
+          buildsha=$(jq -r .head_sha "$RUNNER_TEMP/run.json")
+          git diff --exit-code "$buildsha" HEAD -- lib pubspec.yaml pubspec.lock platform .github/workflows/play-wif.yml
+      - uses: actions/download-artifact@v4
+        with:
+          name: salary-internal-13
+          github-token: ${{ github.token }}
+          run-id: '50105239390'
+          path: signed
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/886880840300/locations/global/workloadIdentityPools/github-pool/providers/github
+          service_account: kirtag-play-publisher@kirtag-apps.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Verify and promote the exact tested internal bundle
+        env:
+          EXPECTED_SHA: 9f914f8691591fbe9de0cc5b0fce65bf42b4937b58032d2d27c160b3d238208f
+          PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          jarsigner -verify signed/app-release.aab | grep 'jar verified'
+          test "$(sha256sum signed/app-release.aab | cut -d' ' -f1)" = "$EXPECTED_SHA"
+          python3 .github/scripts/promote_13.py
