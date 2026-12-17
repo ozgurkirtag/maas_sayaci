@@ -4,6 +4,26 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../lib/main.dart';
 
 void main() {
+  test('finance ledger', () {
+    final m = monthKey(DateTime(2026, 12));
+    final loan =
+        Bill('Taşıt', 'Kredi', m, 3, 31, 10000, [m], {'${m + 1}': 15000});
+    final l = Ledger([loan], {})
+      ..goals['Ev'] = [100000, 5000]
+      ..extra['$m-Prim'] = 1100;
+    final decoded = Ledger.read(l.encode());
+    expect(decoded.goals['Ev']!.last, 5000);
+    expect(decoded.bonus(m), 1100);
+    expect(decoded.bonus(m + 1), 0);
+    expect(decoded.byCat(m + 1, 'Kredi'), 15000);
+    expect(decoded.bills.first.remainingDebt, 25000);
+    expect(remindersFor(decoded, DateTime(2026, 12, 1)).length, 4);
+  });
+  test('encrypted backup rejects tampering', () async {
+    final e = await seal(['example', 'sample-backup-pass']);
+    expect(await unseal([e, 'sample-backup-pass']), 'example');
+    await expectLater(unseal([e, 'another-backup-pass']), throwsA(anything));
+  }, timeout: const Timeout(Duration(minutes: 2)));
   test('kuruş', () {
     for (final s in ['1.234,56', '1234.56', '1234,56']) {
       expect(parseMoney(s), 1234.56);
@@ -41,7 +61,9 @@ void main() {
     expect(l.income['$m'], 999);
   });
   testWidgets('add, settle, next month, reopen', (t) async {
-    t.view.physicalSize = const Size(400,1000); t.view.devicePixelRatio=1; addTearDown(t.view.reset);
+    t.view.physicalSize = const Size(400, 1000);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
     SharedPreferences.setMockInitialValues({'monthlySalary': 20000.0});
     await t.pumpWidget(const MaterialApp(home: BudgetPage()));
     await t.pumpAndSettle();
@@ -54,15 +76,19 @@ void main() {
     await t.tap(find.text('Kaydet'));
     await t.pumpAndSettle();
     expect(find.text('₺18.999,50'), findsOneWidget);
-    await t.ensureVisible(find.byType(Checkbox));
+    await t.scrollUntilVisible(find.byType(Checkbox), 250);
     await t.tap(find.byType(Checkbox));
+    await t.pumpAndSettle();
+    await t.drag(find.byType(ListView), const Offset(0, 1200));
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('Sonraki ay'));
     await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.byType(Checkbox), 250);
     expect(t.widget<Checkbox>(find.byType(Checkbox)).value, false);
     await t.pumpWidget(const SizedBox());
     await t.pumpWidget(const MaterialApp(home: BudgetPage()));
     await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.byType(Checkbox), 250);
     expect(t.widget<Checkbox>(find.byType(Checkbox)).value, true);
   });
 }

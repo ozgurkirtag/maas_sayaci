@@ -31,6 +31,15 @@ String monthName(int key) => '${months[key % 12]} ${key ~/ 12}';
 String tl(int cents) => money(cents / 100);
 
 class Bill {
+  int get remainingDebt {
+    if (count == 0) return 0;
+    var sum = 0;
+    for (int m = start; m < start + count; m++) {
+      if (!paid.contains(m)) sum += amount(m);
+    }
+    return sum;
+  }
+
   final String name, category;
   final int start, count, day, cents;
   final List<int> paid;
@@ -65,13 +74,27 @@ class Bill {
 class Ledger {
   final List<Bill> bills;
   final Map<String, int> income;
+  final Map<String, int> extra = {};
+  final Map<String, List<int>> goals = {};
+  int bonus(int m) => extra.entries
+      .where((e) => e.key.startsWith('$m-'))
+      .fold(0, (s, e) => s + e.value);
+  int byCat(int m, String cat) => items(m)
+      .where((b) => b.category == cat)
+      .fold(0, (s, b) => s + b.amount(m));
   Ledger(this.bills, this.income);
   factory Ledger.read(String data) {
     final obj = jsonDecode(data);
     return Ledger([for (final j in obj['bills']) Bill.read(j)],
-        Map<String, int>.from(obj['income']));
+        Map<String, int>.from(obj['income']))
+      ..extra.addAll(Map<String, int>.from(obj['extra'] ?? {}))
+      ..goals.addAll({
+        for (final e in (obj['goals'] as Map? ?? {}).entries)
+          e.key: List<int>.from(e.value)
+      });
   }
-  String encode() => jsonEncode({'bills': bills, 'income': income});
+  String encode() => jsonEncode(
+      {'bills': bills, 'income': income, 'goals': goals, 'extra': extra});
   List<Bill> items(int m) => bills.where((b) => b.active(m)).toList()
     ..sort((a, b) => a.day.compareTo(b.day));
   int total(int m, {bool? paid}) => items(m)
@@ -86,6 +109,9 @@ class BudgetPage extends StatefulWidget {
 }
 
 class _BudgetPageState extends State<BudgetPage> {
+  void refreshPage({bool? locked}) => setState(() {
+        busy = locked ?? busy;
+      });
   static const storage = 'monthlyBudget.v1';
   int m = monthKey(DateTime.now());
   late SharedPreferences prefs;
@@ -102,7 +128,10 @@ class _BudgetPageState extends State<BudgetPage> {
       prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString(storage);
       final value = saved == null ? Ledger([], {}) : Ledger.read(saved);
-      if (mounted) setState(() => data = value);
+      if (mounted) {
+        setState(() => data = value);
+        if (prefs.getBool("remind") == true) await syncDates();
+      }
     } catch (_) {
       if (mounted) setState(() => error = true);
     }
@@ -118,6 +147,7 @@ class _BudgetPageState extends State<BudgetPage> {
     try {
       if (!await prefs.setString(storage, data!.encode()))
         throw StateError('save');
+      if (prefs.getBool('remind') == true) await syncDates();
     } catch (_) {
       if (mounted) {
         setState(() => data = Ledger.read(previous));
@@ -213,8 +243,9 @@ class _BudgetPageState extends State<BudgetPage> {
               child: error
                   ? const Text('Kayıtlar okunamadı. Veriler korunuyor.')
                   : const CircularProgressIndicator()));
-    final income = l.income['$m'] ??
+    final baseIncome = l.income['$m'] ??
         ((prefs.getDouble('monthlySalary') ?? 0) * 100).round();
+    final income = baseIncome + l.bonus(m);
     final paid = l.total(m, paid: true),
         pending = l.total(m, paid: false),
         balance = income - paid - pending;
@@ -290,13 +321,14 @@ class _BudgetPageState extends State<BudgetPage> {
                             const SizedBox(height: 10),
                             TextButton.icon(
                                 onPressed: () => amountDialog('Aylık net gelir',
-                                    income, (v) => l.income['$m'] = v),
+                                    baseIncome, (v) => l.income['$m'] = v),
                                 icon: const Icon(Icons.edit, size: 17),
-                                label: Text('Gelir: ${tl(income)}')),
+                                label: Text('Ana gelir: ${tl(baseIncome)}')),
                             if (!l.income.containsKey('$m'))
                               const Text(
                                   'Maaş sayacındaki güncel değer. Bu aya özel gelir için düzenle.',
                                   style: TextStyle(fontSize: 12)),
+                            stat('Toplam gelir', income),
                             stat('Ödendi', paid),
                             stat('Şu an kalan', income - paid),
                             stat('Bekleyen', pending),
@@ -312,23 +344,13 @@ class _BudgetPageState extends State<BudgetPage> {
                             color: next.due(m).isBefore(today)
                                 ? Colors.orangeAccent
                                 : Colors.lightGreenAccent))),
+              extras(l, paid + pending - l.total(m - 1), paid + pending),
               if (bills.isEmpty)
                 const Padding(
                     padding: EdgeInsets.all(18),
                     child: Text(
                         'Bu ay için gider eklenmedi. Kiranı, faturalarını veya bir kredi taksitini ekleyerek başla.')),
               if (bills.isNotEmpty) ...[
-                ExpansionTile(
-                    title: const Text('Kategori toplamları'),
-                    children: [
-                      for (final cat in categories)
-                        if (bills.any((b) => b.category == cat))
-                          stat(
-                              cat,
-                              bills
-                                  .where((b) => b.category == cat)
-                                  .fold<int>(0, (v, b) => v + b.amount(m)))
-                    ]),
                 const Padding(
                     padding: EdgeInsets.all(10),
                     child: Text(
@@ -351,7 +373,7 @@ class _BudgetPageState extends State<BudgetPage> {
                                       })),
                           title: Text('${b.name} · ${tl(b.amount(m))}'),
                           subtitle: Text(
-                              '${b.category} · ${b.due(m).day} ${months[m % 12]}\n${b.paid.contains(m) ? "Ödendi" : b.due(m).isBefore(today) ? "Gecikti" : "Bekliyor"}${b.count == 0 ? " · Her ay" : b.count == 1 ? "" : " · ${m - b.start + 1}/${b.count} taksit\nBitiş: ${monthName(b.start + b.count - 1)} · Kalan: ${b.count - b.paid.length}"}'),
+                              '${b.category} · ${b.due(m).day} ${months[m % 12]}\n${b.paid.contains(m) ? "Ödendi" : b.due(m).isBefore(today) ? "Gecikti" : "Bekliyor"}${b.count == 0 ? " · Her ay" : b.count == 1 ? "" : " · ${m - b.start + 1}/${b.count} taksit\nBitiş: ${b.due(b.start + b.count - 1).day} ${monthName(b.start + b.count - 1)} · Kalan: ${b.count - b.paid.length} taksit\nKalan taksit borcu: ${tl(b.remainingDebt)}"}'),
                           onTap: () => amountDialog(
                               b.name, b.amount(m), (v) => b.amounts['$m'] = v),
                           trailing: IconButton(
@@ -359,6 +381,7 @@ class _BudgetPageState extends State<BudgetPage> {
                               icon: const Icon(Icons.more_vert),
                               onPressed: () => remove(b)))),
               ],
+              const BudgetAd(),
               const Text(
                   'Yalnızca takip içindir. Banka bağlantısı veya otomatik ödeme yoktur. Veriler bu cihazda saklanır.',
                   style: TextStyle(fontSize: 12))

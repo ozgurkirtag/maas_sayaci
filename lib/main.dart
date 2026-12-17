@@ -7,7 +7,11 @@ import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter/services.dart';
 part 'budget.dart';
+part 'local.dart';
+part 'breaks.dart';
 
 const String kBannerAdUnitId = 'ca-app-pub-7094485651472008/3776015512';
 const String kRewardedAdUnitId = 'ca-app-pub-7094485651472008/2039047961';
@@ -56,16 +60,16 @@ Future<void> showRewardedAd({
   final watch = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-              title: const Text('Hesaplama hazır'),
+              title: const Text('30 dakika reklamsız kullan'),
               content: const Text(
-                  'Reklamı tamamlayınca 30 dakika boyunca banner reklamlar kapanır. Sonucunu reklam izlemeden de görebilirsin.'),
+                  'Reklamı tamamlayınca 30 dakika boyunca banner reklamlar kapanır. Tüm hesaplamalar ücretsizdir.'),
               actions: [
                 TextButton(
                     onPressed: () => Navigator.pop(c, true),
                     child: const Text('Reklam izle')),
                 FilledButton(
                     onPressed: () => Navigator.pop(c, false),
-                    child: const Text('Sonucu göster')),
+                    child: const Text('Vazgeç')),
               ]));
   if (!context.mounted || watch == null) return;
   onReward();
@@ -81,6 +85,7 @@ Future<void> showRewardedAd({
       onAdFailedToShowFullScreenContent: (a, e) => done(a));
   await ad.show(onUserEarnedReward: (_, __) {
     adsAllowed.value = false;
+    resetBreak();
     final generation = _consentGeneration;
     Timer(const Duration(minutes: 30), () {
       if (generation == _consentGeneration) refreshAds(null);
@@ -102,6 +107,7 @@ Future<void> refreshAds(FormError? error) async {
   await MobileAds.instance.initialize();
   if (generation == _consentGeneration) {
     adsAllowed.value = true;
+    preloadBreak();
     loadRewardedAd();
   }
 }
@@ -109,6 +115,7 @@ Future<void> refreshAds(FormError? error) async {
 void showChoices() {
   ++_consentGeneration;
   adsAllowed.value = false;
+  resetBreak();
   _rewardedAd?.dispose();
   _rewardedAd = null;
   ConsentForm.showPrivacyOptionsForm(refreshAds);
@@ -296,7 +303,13 @@ class DashboardPage extends StatelessWidget {
   const DashboardPage({super.key});
 
   void _open(BuildContext context, Widget page) {
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+    final start = DateTime.now();
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => page))
+        .then((_) {
+      if (context.mounted && ModalRoute.of(context)?.isCurrent == true)
+        onBreak(start);
+    });
   }
 
   @override
@@ -453,11 +466,27 @@ class DashboardPage extends StatelessWidget {
                           tool: tool, onTap: () => _open(context, tool.page));
                     },
                   ),
+                  ValueListenableBuilder<bool>(
+                      valueListenable: adsAllowed,
+                      builder: (c, allowed, child) => allowed
+                          ? TextButton(
+                              onPressed: () => showRewardedAd(
+                                  context: c,
+                                  onReward: () {
+                                    if (_rewardedAd == null)
+                                      ScaffoldMessenger.of(c).showSnackBar(
+                                          const SnackBar(
+                                              content: Text(
+                                                  'Reklam henüz hazır değil.')));
+                                  }),
+                              child: const Text(
+                                  'Reklam izle • 30 dakika reklamsız kullan'))
+                          : const SizedBox.shrink()),
                   const PrivacyBar(),
                 ],
               ),
             ),
-            const BannerAdBox(),
+            const BudgetAd(),
           ],
         ),
       ),
@@ -823,7 +852,7 @@ class _SalaryCounterPageState extends State<SalaryCounterPage> {
                 ],
               ),
             ),
-            const BannerAdBox(),
+            const BudgetAd(),
           ],
         ),
       ),
@@ -1043,9 +1072,7 @@ class _RaiseCalculatorPageState extends State<RaiseCalculatorPage> {
       children: [
         MoneyField(controller: salary, label: 'Mevcut maaş', hint: '40000'),
         PercentField(controller: rate, label: 'Zam oranı', hint: '25'),
-        CalcButton(
-            onPressed: () =>
-                showRewardedAd(context: context, onReward: calculate)),
+        CalcButton(onPressed: calculate),
         if (newSalary != null) ...[
           ResultCard(
               title: 'Yeni maaş',
@@ -1129,9 +1156,7 @@ class _OvertimeCalculatorPageState extends State<OvertimeCalculatorPage> {
         MoneyField(
             controller: salary, label: 'Aylık brüt / net maaş', hint: '40000'),
         NumberField(controller: hours, label: 'Fazla mesai saati', hint: '12'),
-        CalcButton(
-            onPressed: () =>
-                showRewardedAd(context: context, onReward: calculate)),
+        CalcButton(onPressed: calculate),
         if (overtime != null)
           ResultCard(
               title: 'Tahmini fazla mesai',
@@ -1305,9 +1330,7 @@ class _SeveranceCalculatorPageState extends State<SeveranceCalculatorPage> {
           icon: const Icon(Icons.calendar_month),
           label: Text(dateText(startDate)),
         ),
-        CalcButton(
-            onPressed: () =>
-                showRewardedAd(context: context, onReward: calculate)),
+        CalcButton(onPressed: calculate),
         if (result != null)
           ResultCard(
             title: 'Tahmini kıdem tazminatı',
@@ -1459,9 +1482,7 @@ class _TaxBracketPageState extends State<TaxBracketPage> {
         MoneyField(
             controller: monthlyGross, label: 'Aylık brüt gelir', hint: '50000'),
         NumberField(controller: month, label: 'Kaçıncı ay', hint: '7'),
-        CalcButton(
-            onPressed: () =>
-                showRewardedAd(context: context, onReward: calculate)),
+        CalcButton(onPressed: calculate),
         if (bracket != null)
           ResultCard(
             title: 'Tahmini vergi dilimi',
@@ -1510,9 +1531,7 @@ class _BonusCalculatorPageState extends State<BonusCalculatorPage> {
         MoneyField(
             controller: sales, label: 'Satış / ciro tutarı', hint: '250000'),
         PercentField(controller: rate, label: 'Prim oranı', hint: '3'),
-        CalcButton(
-            onPressed: () =>
-                showRewardedAd(context: context, onReward: calculate)),
+        CalcButton(onPressed: calculate),
         if (bonus != null)
           ResultCard(title: 'Tahmini prim', value: money(bonus!)),
       ],
@@ -1542,7 +1561,7 @@ class CalculatorScaffold extends StatelessWidget {
                 ],
               ),
             ),
-            const BannerAdBox(),
+            const BudgetAd(),
           ],
         ),
       ),

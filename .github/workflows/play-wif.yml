@@ -49,7 +49,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - uses: subosito/flutter-action@v2
         with:
@@ -79,6 +79,7 @@ jobs:
       - name: Generate launcher icons
         run: dart run flutter_launcher_icons
 
+      - run: cp platform/MainActivity.kt android/app/src/main/kotlin/com/kirtagapps/maassayaci2/MainActivity.kt
       - name: Add AdMob App ID
         run: |
           python3 <<'PY'
@@ -87,6 +88,7 @@ jobs:
           text = manifest.read_text().replace('android:label="maassayaci2"', 'android:label="Maaş Asistanı"').replace('<application', '<application android:allowBackup="false"')
           if 'android.permission.INTERNET' not in text:
               text = text.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application')
+          text = text.replace('<application','<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/><uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/><application').replace('</application>','<receiver android:name=".Reminder" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter></receiver></application>')
           meta = """
               <meta-data
                   android:name="com.google.android.gms.ads.APPLICATION_ID"
