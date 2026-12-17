@@ -8,6 +8,10 @@ on:
       code:
         type: string
         default: ''
+      launch_only:
+        description: Diagnose launcher separately from budget instrumentation
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -65,7 +69,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: bash tools/android-startup.sh
+          script: bash tools/android-startup.sh ${{ inputs.launch_only }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

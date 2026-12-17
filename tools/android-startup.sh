@@ -12,11 +12,20 @@ launch() {
     cat "evidence/$label-logcat.txt"
     return 1
   fi
-  adb shell uiautomator dump /sdcard/salary-window.xml
+  timeout 30 adb shell uiautomator dump /sdcard/salary-window.xml
   adb pull /sdcard/salary-window.xml "evidence/$label-window.xml"
 }
+if [[ "${1:-false}" == true ]]; then
+  adb shell cmd connectivity airplane-mode enable
+  adb shell svc wifi disable
+  adb shell svc data disable
+  adb shell dumpsys connectivity | grep -E 'Active default network: none|Active default network: null'
+  adb install candidate/app.apk
+  launch candidate
+  exit
+fi
 adb root
-adb wait-for-device
+timeout 40 adb wait-for-device
 adb shell cmd connectivity airplane-mode enable
 pref_dir="/data/user/0/$pkg/shared_prefs"
 pref_file="$pref_dir/FlutterSharedPreferences.xml"

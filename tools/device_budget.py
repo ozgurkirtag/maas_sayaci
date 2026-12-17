@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def shell(*args):
-    return subprocess.check_output(["adb", "shell", *args], text=True)
+    return subprocess.check_output(["adb", "shell", *args], text=True, timeout=25)
 
 
 def screen():
