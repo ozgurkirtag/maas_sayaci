@@ -14,6 +14,14 @@ launch() {
   timeout 20 adb exec-out screencap -p > "evidence/$label.png"
   timeout 30 adb shell uiautomator dump /sdcard/salary-window.xml
   adb pull /sdcard/salary-window.xml "evidence/$label-window.xml"
+  echo "CHECK Android launcher stayed active: $label"
+  adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tail -4 || true
+  python3 - "evidence/$label-window.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+data=ET.parse(sys.argv[1])
+print([(n.get("text"),n.get("content-desc"),n.get("package"),n.get("bounds")) for n in data.iter("node") if n.get("text") or n.get("content-desc")][:26])
+PY
 }
 if [[ "${1:-false}" == true ]]; then
   adb shell cmd connectivity airplane-mode enable
@@ -27,6 +35,8 @@ fi
 adb root
 timeout 40 adb wait-for-device
 adb shell cmd connectivity airplane-mode enable
+adb shell settings put secure accessibility_enabled 1
+adb shell wm dismiss-keyguard
 pref_dir="/data/user/0/$pkg/shared_prefs"
 pref_file="$pref_dir/FlutterSharedPreferences.xml"
 block_ad_network() {

@@ -26,6 +26,7 @@ def find(label, scroll=False):
         if scroll:
             shell("input", "swipe", "450", "1780", "450", "730", "340")
         time.sleep(0.3)
+    print([(n.get("text"),n.get("content-desc"),n.get("package"),n.get("bounds")) for n in screen() if n.get("text") or n.get("content-desc")][:40])
     raise AssertionError(f"Missing on device: {label}")
 
 
@@ -36,7 +37,7 @@ def tap(label, scroll=False):
     time.sleep(0.7)
 
 
-tap("Aylık bütçem")
+tap("Aylık bütçem", scroll=True)
 for label in ["Toplam gelir", "Ödendi", "Şu an kalan", "Bekleyen"]:
     find(label)
 if sys.argv[1] == "upgrade":
@@ -52,7 +53,7 @@ if sys.argv[1] == "upgrade":
 tap("Birikim hedefleri", scroll=True)
 find("Hedef ekle", scroll=True)
 if sys.argv[1] == "upgrade":
-    find("Demo tatil")
+    find("Demo tatil", scroll=True)
 tap("Hatırlatmalar ve yerel yedek", scroll=True)
 for label in ["Ödeme bildirimi", "Şifreli yedek oluştur", "Yedekten geri yükle"]:
     find(label, scroll=True)
