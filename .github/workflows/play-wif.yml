@@ -68,7 +68,12 @@ jobs:
                   s = file.read_text()
                   s = s.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
                   s = s.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 36")
+                  if file.suffix != ".kts" or s.count("release {") != 1:
+                      raise ValueError("Unexpected Android release configuration")
+                  s = s.replace("release {", "release {\n            isMinifyEnabled = false\n            isShrinkResources = false")
                   file.write_text(s)
+          properties = Path("android/gradle.properties")
+          properties.write_text(properties.read_text() + "\nshrink=false\n")
           PY
 
       - name: Get packages
@@ -107,6 +112,16 @@ jobs:
           zip -qd "$aab" 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' 'META-INF/*.SF' 'META-INF/MANIFEST.MF' || test "$?" = 12
           jarsigner -keystore "$ks" -storepass:env STORE -keypass:env PASS "$aab" "$ALIAS"
           jarsigner -verify "$aab" | grep -q 'jar verified'
+          python3 - "$aab" <<'PY'
+          import sys
+          from zipfile import ZipFile
+          with ZipFile(sys.argv[1]) as bundle:
+              dex = b"".join(bundle.read(n) for n in bundle.namelist() if n.startswith("base/dex/") and n.endswith(".dex"))
+              for name in (b"Landroidx/work/impl/WorkDatabase;", b"Landroidx/work/impl/WorkDatabase_Impl;"):
+                  assert name in dex, f"WorkManager Room class missing: {name!r}"
+              assert "BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map" not in bundle.namelist()
+              print("CHECK WorkManager Room classes present and unminified")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: salary-internal-${{ needs.access.outputs.code }}
