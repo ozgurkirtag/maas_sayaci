@@ -1,0 +1,73 @@
+name: Salary signed Android regression
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        type: string
+        default: ''
+      code:
+        type: string
+        default: ''
+permissions:
+  contents: read
+  actions: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: salary-internal-12
+          run-id: 50041693178
+          github-token: ${{ github.token }}
+          path: old
+      - uses: actions/download-artifact@v4
+        if: inputs.candidate != ''
+        with:
+          name: salary-internal-${{ inputs.code }}
+          run-id: ${{ inputs.candidate }}
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Validate and build signed universal APKs
+        env:
+          KEY_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE: ${{ secrets.KEYSTORE_PASSWORD }}
+          PASS: ${{ secrets.KEY_PASSWORD }}
+          ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -eu
+          umask 077
+          mkdir evidence
+          curl --fail --silent --show-error --location --retry 3 https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o "$RUNNER_TEMP/bundletool.jar"
+          printf '%s' "$KEY_B64" | base64 -d > "$RUNNER_TEMP/salary.jks"
+          trap 'rm -f "$RUNNER_TEMP/salary.jks" "$RUNNER_TEMP/store.pass" "$RUNNER_TEMP/key.pass"' EXIT
+          printf '%s' "$STORE" > "$RUNNER_TEMP/store.pass"
+          printf '%s' "$PASS" > "$RUNNER_TEMP/key.pass"
+          for dir in old candidate; do
+            if [[ ! -d "$dir" ]]; then continue; fi
+            aab="$dir/app-release.aab"
+            jarsigner -verify "$aab" | grep 'jar verified'
+            sha256sum "$aab"
+            java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle="$aab" > "evidence/$dir-manifest.xml"
+            java -jar "$RUNNER_TEMP/bundletool.jar" build-apks --bundle="$aab" --output="$dir/app.apks" --mode=universal --ks="$RUNNER_TEMP/salary.jks" --ks-key-alias="$ALIAS" --ks-pass=file:"$RUNNER_TEMP/store.pass" --key-pass=file:"$RUNNER_TEMP/key.pass"
+            unzip -p "$dir/app.apks" universal.apk > "$dir/app.apk"
+          done
+      - run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash tools/android-startup.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: salary-android-evidence
+          path: evidence/
