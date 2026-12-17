@@ -1,4 +1,4 @@
-"""Play edit lifecycle restricted to one package and the internal track."""
+"""Salary edits and release status for the existing Android package."""
 import json
 import os
 import sys
@@ -23,8 +23,15 @@ def call(path, method="GET", payload=None, media=False):
         raise RuntimeError(f"{method} {path}: HTTP {e.code} {msg}") from None
 
 def run(args):
-    if args != ["check"] and not (len(args)==3 and args[0] in ("internal","validate","production") and (args[0]!="production" or os.getenv("GITHUB_REF")=="refs/heads/main") and args[2].isdigit()):
+    if args not in (["check"],["status"]) and not (len(args)==3 and args[0] in ("internal","validate","production") and (args[0]!="production" or os.getenv("GITHUB_REF")=="refs/heads/main") and args[2].isdigit()):
         raise ValueError("check | internal file.aab versionCode")
+    if args==["status"] and os.getenv("PLAY_TOKEN"):
+        url = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{PACKAGE}/tracks/production/releases"
+        req = Request(url,headers={"Authorization":"Bearer "+os.environ["PLAY_TOKEN"]})
+        with urlopen(req,timeout=45) as res:
+            for release in json.load(res).get("releases",[]):
+                print("CHECK production",release.get("releaseLifecycleState"),release.get("versionCodes"))
+        return
     edit = "/" + call("", "POST", {})["id"]
     committed = False
     try:

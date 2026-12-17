@@ -5,7 +5,7 @@ on:
       mode:
         description: Select Play destination. Production submits for review.
         type: choice
-        options: [check, validate, internal, production]
+        options: [check, status, validate, internal, production]
         default: check
 permissions:
   contents: read
@@ -34,12 +34,12 @@ jobs:
           create_credentials_file: false
           export_environment_variables: false
       - id: play
-        run: python3 .github/scripts/play.py check
+        run: python3 .github/scripts/play.py ${{ inputs.mode == 'status' && 'status' || 'check' }}
         env:
           PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
   build:
     needs: access
-    if: inputs.mode != 'check'
+    if: inputs.mode != 'check' && inputs.mode != 'status'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -74,7 +74,7 @@ jobs:
       - name: Get packages
         run: |
           flutter pub get
-          flutter test test/budget_test.dart
+          flutter test test/budget_test.dart test/calculators_test.dart
 
       - name: Generate launcher icons
         run: dart run flutter_launcher_icons
@@ -126,7 +126,7 @@ jobs:
           if-no-files-found: error
   publish:
     needs: [access, build]
-    if: inputs.mode != 'check'
+    if: inputs.mode != 'check' && inputs.mode != 'status'
     runs-on: ubuntu-latest
     permissions:
       contents: read
