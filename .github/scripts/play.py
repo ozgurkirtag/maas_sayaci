@@ -33,6 +33,9 @@ def run(args):
         codes = [int(b["versionCode"]) for b in bundles]
         codes += [int(c) for t in tracks for r in t.get("releases", []) for c in r.get("versionCodes", [])]
         last = max(codes, default=0)
+        for track in tracks:
+            if track.get("track") in ("internal","production"):
+                print("Track verified",track["track"],[(r.get("status"),r.get("versionCodes")) for r in track.get("releases",[])])
         print("Play read access confirmed. Highest visible code", last)
         if args[0]=="check":
             if "GITHUB_OUTPUT" in os.environ:
@@ -47,7 +50,7 @@ def run(args):
             raise ValueError("Unexpected bundle code")
         release = {"status":"completed","versionCodes":[str(code)]}
         call(edit+"/tracks/internal","PUT",{"track":"internal","releases":[release]})
-        call(edit+":commit?changesNotSentForReview=true","POST",{})
+        call(edit+":commit","POST",{})
         committed = True
         print("Internal track committed", code)
     finally:

@@ -39,7 +39,7 @@ class PlayTest(TestCase):
         put=self.call.call_args_list[-2].args
         self.assertEqual(put[0:2],("/test/tracks/internal","PUT"))
         self.assertEqual(put[2]["releases"][0]["versionCodes"],["19"])
-        self.call.assert_called_with("/test:commit?changesNotSentForReview=true","POST",{})
+        self.call.assert_called_with("/test:commit","POST",{})
 
     @patch("play.Path.read_bytes",return_value=b"signed")
     def test_denied_commit(self,_):
