@@ -48,3 +48,20 @@ class PlayTest(TestCase):
         with self.assertRaises(PermissionError):
             play.run(["internal","foo.aab","19"])
         self.call.assert_called_with("/test","DELETE")
+
+    @patch.dict("os.environ",{"GITHUB_REF":"refs/heads/main"})
+    @patch("play.Path.read_bytes",return_value=b"signed")
+    def test_validate(self,_):
+        self.call.side_effect=self.prefix+[{"versionCode":19},{},{},{}]
+        play.run(["validate","foo.aab","19"])
+        self.assertEqual(self.call.call_args_list[-2].args[0],"/test:validate")
+        self.call.assert_called_with("/test","DELETE")
+
+    @patch.dict("os.environ",{"GITHUB_REF":"refs/heads/main"})
+    @patch("play.Path.read_bytes",return_value=b"signed")
+    def test_prod(self,_):
+        self.call.side_effect=self.prefix+[{"versionCode":19},{},{},{}]
+        play.run(["production","foo.aab","19"])
+        self.assertEqual(self.call.call_args_list[-3].args[0],"/test/tracks/production")
+        self.assertEqual(self.call.call_args_list[-2].args[0],"/test:validate")
+        self.call.assert_called_with("/test:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW","POST",{})

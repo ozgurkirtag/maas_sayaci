@@ -1,0 +1,62 @@
+name: Release validated Salary 1.4
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        type: string
+        required: true
+        description: Successful validation run
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+concurrency: salary-play
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require verified build with unchanged sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ inputs.run_id }}
+        run: |
+          [[ "$BUILD" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD" > "$RUNNER_TEMP/run.json"
+          jq -e '.conclusion=="success" and .head_branch=="main" and .path==".github/workflows/play-wif.yml" and .event=="workflow_dispatch"' "$RUNNER_TEMP/run.json"
+          buildsha=$(jq -r .head_sha "$RUNNER_TEMP/run.json")
+          git diff --exit-code "$buildsha" HEAD -- lib pubspec.yaml pubspec.lock platform .github/workflows/play-wif.yml
+      - uses: actions/download-artifact@v4
+        with:
+          name: salary-internal-12
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+          path: signed
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/886880840300/locations/global/workloadIdentityPools/github-pool/providers/github
+          service_account: kirtag-play-publisher@kirtag-apps.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+          export_environment_variables: false
+      - run: |
+          python3 -B -m unittest discover -b -s .github/scripts
+          jarsigner -verify signed/app-release.aab | grep 'jar verified'
+          python3 .github/safety/form.py
+        env:
+          SAFETY_MODE: submit
+          APPROVAL: dataSafety b673bb4ccb9b80b89f7e84c183f00b1583f86e11d801eea26eaad4d66744c180
+          PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
+      - run: python3 .github/scripts/play.py production signed/app-release.aab 12
+        env:
+          PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
