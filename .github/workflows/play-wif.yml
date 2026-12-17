@@ -1,0 +1,147 @@
+name: Salary Play via WIF
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Check access or build and release to internal only
+        type: choice
+        options: [check, internal]
+        default: check
+permissions:
+  contents: read
+concurrency: salary-play
+jobs:
+  access:
+    if: github.ref == 'refs/heads/main' && github.repository == 'ozgurkirtag/maas_sayaci'
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.play.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s .github/scripts
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/886880840300/locations/global/workloadIdentityPools/github-pool/providers/github
+          service_account: kirtag-play-publisher@kirtag-apps.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+          export_environment_variables: false
+      - id: play
+        run: python3 .github/scripts/play.py check
+        env:
+          PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
+  build:
+    needs: access
+    if: inputs.mode == 'internal'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.8'
+          channel: stable
+
+      - name: Create Android project
+        run: flutter create --project-name maassayaci2 --org com.kirtagapps --platforms=android .
+
+      - name: Set Android SDK 36
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+          for file in [Path("android/app/build.gradle"), Path("android/app/build.gradle.kts")]:
+              if file.exists():
+                  s = file.read_text()
+                  s = s.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
+                  s = s.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 36")
+                  file.write_text(s)
+          PY
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Generate launcher icons
+        run: dart run flutter_launcher_icons
+
+      - name: Add AdMob App ID
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text()
+          meta = """
+              <meta-data
+                  android:name="com.google.android.gms.ads.APPLICATION_ID"
+                  android:value="ca-app-pub-7094485651472008~1952328186"/>
+          """
+          if "com.google.android.gms.ads.APPLICATION_ID" not in text:
+              text = text.replace("</application>", meta + "\n    </application>")
+              manifest.write_text(text)
+          PY
+
+      - name: Build in disposable checkout
+        run: flutter build appbundle --release --build-number=${{ needs.access.outputs.code }}
+      - name: Sign with existing salary upload key
+        env:
+          KEY: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE: ${{ secrets.KEYSTORE_PASSWORD }}
+          PASS: ${{ secrets.KEY_PASSWORD }}
+          ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -eu
+          umask 077
+          ks="$RUNNER_TEMP/salary.jks"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$KEY" | base64 -d > "$ks"
+          aab=build/app/outputs/bundle/release/app-release.aab
+          unzip -p "$aab" base/manifest/AndroidManifest.xml > "$RUNNER_TEMP/base.pb"
+          grep -aFq 'com.kirtagapps.maassayaci2' "$RUNNER_TEMP/base.pb"
+          zip -qd "$aab" 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' 'META-INF/*.SF' 'META-INF/MANIFEST.MF' || test "$?" = 12
+          jarsigner -keystore "$ks" -storepass:env STORE -keypass:env PASS "$aab" "$ALIAS"
+          jarsigner -verify "$aab" | grep -q 'jar verified'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: salary-internal-${{ needs.access.outputs.code }}
+          path: build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+  internal:
+    needs: [access, build]
+    if: inputs.mode == 'internal'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: salary-internal-${{ needs.access.outputs.code }}
+          path: signed
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/886880840300/locations/global/workloadIdentityPools/github-pool/providers/github
+          service_account: kirtag-play-publisher@kirtag-apps.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+          export_environment_variables: false
+      - run: python3 .github/scripts/play.py internal signed/app-release.aab ${{ needs.access.outputs.code }}
+        env:
+          PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
