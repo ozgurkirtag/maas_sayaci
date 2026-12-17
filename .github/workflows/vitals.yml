@@ -1,0 +1,40 @@
+name: Salary Android Vitals read-only
+on: workflow_dispatch
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  vitals:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          workload_identity_provider: projects/886880840300/locations/global/workloadIdentityPools/github-pool/providers/github
+          service_account: kirtag-play-publisher@kirtag-apps.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/playdeveloperreporting
+          create_credentials_file: false
+          export_environment_variables: false
+      - run: |
+          python3 <<'PY'
+          import json, os, urllib.request, urllib.error
+          root='https://playdeveloperreporting.googleapis.com/v1beta1/apps/com.kirtagapps.maassayaci2/'
+          headers={'Authorization':'Bearer '+os.environ['TOKEN']}
+          for query in ('errorIssues:search?pageSize=15','errorReports:search?pageSize=8'):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(root+query,headers=headers), timeout=30) as f:
+                      data=json.load(f)
+                      for issue in data.get('errorIssues',[]):
+                          print('VITAL', {k: issue[k] for k in ('type','cause','location','errorReportCount','distinctUsers','lastErrorReportTime','issueUri') if k in issue})
+                      for report in data.get('errorReports',[]):
+                          print('VITAL',report.get('type'),report.get('appVersion'),report.get('osVersion'))
+                          lines=report.get('reportText','').splitlines()
+                          print('\n'.join(x[:300] for x in lines if 'Exception' in x or 'Caused by:' in x or 'com.kirtagapps' in x)[:2400])
+                      if len(data)==0: print('VITAL no entries')
+              except urllib.error.HTTPError as e:
+                  print('VITAL',e.code,json.load(e)['error']['message'])
+                  raise SystemExit(1)
+          PY
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
