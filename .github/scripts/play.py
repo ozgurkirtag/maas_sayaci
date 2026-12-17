@@ -23,7 +23,7 @@ def call(path, method="GET", payload=None, media=False):
         raise RuntimeError(f"{method} {path}: HTTP {e.code} {msg}") from None
 
 def run(args):
-    if args != ["check"] and not (len(args)==3 and args[0]=="internal" and args[2].isdigit()):
+    if args != ["check"] and not (len(args)==3 and args[0] in ("internal","validate","production") and (args[0]!="production" or os.getenv("GITHUB_REF")=="refs/heads/main") and args[2].isdigit()):
         raise ValueError("check | internal file.aab versionCode")
     edit = "/" + call("", "POST", {})["id"]
     committed = False
@@ -49,10 +49,17 @@ def run(args):
         if int(result["versionCode"]) != code:
             raise ValueError("Unexpected bundle code")
         release = {"status":"completed","versionCodes":[str(code)]}
-        call(edit+"/tracks/internal","PUT",{"track":"internal","releases":[release]})
-        call(edit+":commit","POST",{})
+        dest="internal" if args[0]=="internal" else "production"
+        if dest=="production":
+            release["releaseNotes"]=[{"language":"tr-TR","text":"Aylık bütçenizi oluşturun, faturaları ve taksitleri takip edin. Ödenen ve bekleyen masrafları, ay sonunda kalacak tutarı görün. Maaş günü ve kuruş hesaplarını iyileştirdik."}]
+        call(edit+"/tracks/"+dest,"PUT",{"track":dest,"releases":[release]})
+        if dest=="production":
+            call(edit+":validate","POST",{})
+            print("Production validated",code)
+            if args[0]=="validate": return
+        call(edit+":commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW","POST",{})
         committed = True
-        print("Internal track committed", code)
+        print(dest,"committed", code)
     finally:
         if not committed:
             call(edit, "DELETE")

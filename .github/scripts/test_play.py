@@ -14,6 +14,7 @@ class PlayTest(TestCase):
         play.run(["check"])
         self.call.assert_called_with("/test","DELETE")
 
+    @patch.dict("os.environ", {"GITHUB_REF":"refs/heads/other"})
     def test_no_live_track(self):
         with self.assertRaises(ValueError):
             play.run(["production","foo.aab","19"])
@@ -39,7 +40,7 @@ class PlayTest(TestCase):
         put=self.call.call_args_list[-2].args
         self.assertEqual(put[0:2],("/test/tracks/internal","PUT"))
         self.assertEqual(put[2]["releases"][0]["versionCodes"],["19"])
-        self.call.assert_called_with("/test:commit","POST",{})
+        self.call.assert_called_with("/test:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW","POST",{})
 
     @patch("play.Path.read_bytes",return_value=b"signed")
     def test_denied_commit(self,_):

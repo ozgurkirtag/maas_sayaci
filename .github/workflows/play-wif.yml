@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Check access or build and release to internal only
+        description: Select Play destination. Production submits for review.
         type: choice
-        options: [check, internal]
+        options: [check, validate, internal, production]
         default: check
 permissions:
   contents: read
@@ -39,7 +39,7 @@ jobs:
           PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
   build:
     needs: access
-    if: inputs.mode == 'internal'
+    if: inputs.mode != 'check'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -53,11 +53,11 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.32.8'
+          flutter-version: '3.50.3'
           channel: stable
 
       - name: Create Android project
-        run: flutter create --project-name maassayaci2 --org com.kirtagapps --platforms=android .
+        run: flutter create --no-pub --project-name maassayaci2 --org com.kirtagapps --platforms=android .
 
       - name: Set Android SDK 36
         run: |
@@ -72,7 +72,9 @@ jobs:
           PY
 
       - name: Get packages
-        run: flutter pub get
+        run: |
+          flutter pub get
+          flutter test test/budget_test.dart
 
       - name: Generate launcher icons
         run: dart run flutter_launcher_icons
@@ -82,7 +84,9 @@ jobs:
           python3 <<'PY'
           from pathlib import Path
           manifest = Path("android/app/src/main/AndroidManifest.xml")
-          text = manifest.read_text()
+          text = manifest.read_text().replace('android:label="maassayaci2"', 'android:label="Maaş Asistanı"').replace('<application', '<application android:allowBackup="false"')
+          if 'android.permission.INTERNET' not in text:
+              text = text.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application')
           meta = """
               <meta-data
                   android:name="com.google.android.gms.ads.APPLICATION_ID"
@@ -118,9 +122,9 @@ jobs:
           name: salary-internal-${{ needs.access.outputs.code }}
           path: build/app/outputs/bundle/release/app-release.aab
           if-no-files-found: error
-  internal:
+  publish:
     needs: [access, build]
-    if: inputs.mode == 'internal'
+    if: inputs.mode != 'check'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -142,6 +146,6 @@ jobs:
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
           create_credentials_file: false
           export_environment_variables: false
-      - run: python3 .github/scripts/play.py internal signed/app-release.aab ${{ needs.access.outputs.code }}
+      - run: python3 .github/scripts/play.py ${{ inputs.mode }} signed/app-release.aab ${{ needs.access.outputs.code }}
         env:
           PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
