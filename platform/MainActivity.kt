@@ -3,11 +3,9 @@ import android.app.*
 import android.content.*
 import android.content.pm.PackageManager
 import android.os.Build
-import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
-import java.util.Calendar
 
 class MainActivity: FlutterActivity(){
     private var pending:MethodChannel.Result?=null

@@ -1,7 +1,7 @@
 name: maas_sayaci
 description: Maas Sayaci - maasin 30 gun boyunca nasil aktigini canli izleyen eglenceli uygulama.
 publish_to: 'none'
-version: 1.4.0+12
+version: 1.4.1+13
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -25,4 +25,4 @@ flutter:
 
 flutter_launcher_icons:
   android: true
-  image_path: "assets/maas_sayaci_icon_v2_safe.png"
+  image_path: "assets/maas_asistani_icon.png"

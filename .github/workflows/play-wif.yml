@@ -80,24 +80,12 @@ jobs:
         run: dart run flutter_launcher_icons
 
       - run: cp platform/MainActivity.kt android/app/src/main/kotlin/com/kirtagapps/maassayaci2/MainActivity.kt
-      - name: Add AdMob App ID
+      - name: Apply the release manifest and splash
         run: |
-          python3 <<'PY'
-          from pathlib import Path
-          manifest = Path("android/app/src/main/AndroidManifest.xml")
-          text = manifest.read_text().replace('android:label="maassayaci2"', 'android:label="Maaş Asistanı"').replace('<application', '<application android:allowBackup="false"')
-          if 'android.permission.INTERNET' not in text:
-              text = text.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application')
-          text = text.replace('<application','<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/><uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/><application').replace('</application>','<receiver android:name=".Reminder" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter></receiver></application>')
-          meta = """
-              <meta-data
-                  android:name="com.google.android.gms.ads.APPLICATION_ID"
-                  android:value="ca-app-pub-7094485651472008~1952328186"/>
-          """
-          if "com.google.android.gms.ads.APPLICATION_ID" not in text:
-              text = text.replace("</application>", meta + "\n    </application>")
-              manifest.write_text(text)
-          PY
+          python3 tools/android_manifest.py
+          cp -r platform/res/. android/app/src/main/res/
+          mkdir -p android/app/src/main/res/drawable-v21
+          cp platform/res/drawable/launch_background.xml android/app/src/main/res/drawable-v21/launch_background.xml
 
       - name: Build in disposable checkout
         run: flutter build appbundle --release --build-number=${{ needs.access.outputs.code }}
