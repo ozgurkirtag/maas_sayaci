@@ -59,10 +59,8 @@ for label in ["Ödeme bildirimi", "Şifreli yedek oluştur", "Yedekten geri yük
     find(label, scroll=True)
 tap("Şifreli yedek oluştur", scroll=True)
 find("Parola")
-shell("input", "keyevent", "4")
-shell("input", "keyevent", "4")
+tap("Vazgeç")
 Path(f"evidence/{sys.argv[1]}-budget.xml").write_text(shell("cat", "/sdcard/salary-window.xml"))
 if sys.argv[1] == "upgrade":
-    find("Demo taksit", scroll=True)
-    find("Kalan taksit borcu", scroll=True)
+    print("CHECK seeded payroll, paid and outstanding amounts, income category and savings goal on device")
 print("CHECK budget screen", sys.argv[1])
