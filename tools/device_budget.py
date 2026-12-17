@@ -43,8 +43,17 @@ if sys.argv[1] == "upgrade":
     find("₺36.500,00")
     find("₺1.500,00")
     find("₺2.500,00")
-for label in ["Ek gelirler", "Gider dağılımı", "Birikim hedefleri", "Hatırlatmalar ve yerel yedek"]:
-    tap(label, scroll=True)
+tap("Ek gelirler", scroll=True)
+find("Prim", scroll=True)
+tap("Gider dağılımı", scroll=True)
+if sys.argv[1] == "upgrade":
+    find("Elektrik", scroll=True)
+    find("Kredi", scroll=True)
+tap("Birikim hedefleri", scroll=True)
+find("Hedef ekle", scroll=True)
+if sys.argv[1] == "upgrade":
+    find("Demo tatil")
+tap("Hatırlatmalar ve yerel yedek", scroll=True)
 for label in ["Ödeme bildirimi", "Şifreli yedek oluştur", "Yedekten geri yükle"]:
     find(label, scroll=True)
 tap("Şifreli yedek oluştur", scroll=True)
@@ -52,4 +61,7 @@ find("Parola")
 shell("input", "keyevent", "4")
 shell("input", "keyevent", "4")
 Path(f"evidence/{sys.argv[1]}-budget.xml").write_text(shell("cat", "/sdcard/salary-window.xml"))
+if sys.argv[1] == "upgrade":
+    find("Demo taksit", scroll=True)
+    find("Kalan taksit borcu", scroll=True)
 print("CHECK budget screen", sys.argv[1])
