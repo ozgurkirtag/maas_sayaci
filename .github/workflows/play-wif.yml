@@ -2,11 +2,18 @@ name: Salary Play via WIF
 on:
   workflow_dispatch:
     inputs:
+      priority:
+        description: 'Play update priority (2 flexible, 4 major, 5 critical)'
+        type: choice
+        options: ['2', '4', '5']
+        default: '4'
       mode:
         description: Select Play destination. Production submits for review.
         type: choice
         options: [check, status, validate, internal, production]
         default: check
+env:
+  UPDATE_PRIORITY: ${{ inputs.priority || '4' }}
 permissions:
   contents: read
 concurrency: salary-play
@@ -71,7 +78,7 @@ jobs:
                   if file.suffix != ".kts" or s.count("release {") != 1:
                       raise ValueError("Unexpected Android release configuration")
                   s = s.replace("release {", "release {\n            isMinifyEnabled = false\n            isShrinkResources = false")
-                  file.write_text(s)
+                  file.write_text(s + '\ndependencies { implementation("com.google.android.play:app-update:2.1.0") }\n')
           properties = Path("android/gradle.properties")
           properties.write_text(properties.read_text() + "\nshrink=false\n")
           PY
@@ -79,12 +86,12 @@ jobs:
       - name: Get packages
         run: |
           flutter pub get
-          flutter test test/budget_test.dart test/calculators_test.dart
+          flutter test test/budget_test.dart test/calculators_test.dart test/play_updates_test.dart test/finance_regression_test.dart
 
       - name: Generate launcher icons
         run: dart run flutter_launcher_icons
 
-      - run: cp platform/MainActivity.kt android/app/src/main/kotlin/com/kirtagapps/maassayaci2/MainActivity.kt
+      - run: cp platform/MainActivity.kt platform/PlayUpdates.kt android/app/src/main/kotlin/com/kirtagapps/maassayaci2/
       - name: Apply the release manifest and splash
         run: |
           python3 tools/android_manifest.py

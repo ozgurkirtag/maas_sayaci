@@ -55,10 +55,12 @@ def run(args):
         result = call(edit+"/bundles?uploadType=media","POST",Path(args[1]).read_bytes(),True)
         if int(result["versionCode"]) != code:
             raise ValueError("Unexpected bundle code")
-        release = {"status":"completed","versionCodes":[str(code)]}
+        priority = int(os.getenv('UPDATE_PRIORITY','4'))
+        if priority not in (2,4,5): raise ValueError("priority")
+        release = {"inAppUpdatePriority":priority,"status":"completed","versionCodes":[str(code)]}
         dest="internal" if args[0]=="internal" else "production"
         if dest=="production":
-            release["releaseNotes"]=[{"language":"tr-TR","text":"Aylık bütçenizi oluşturun, faturaları ve taksitleri takip edin. Ödenen ve bekleyen masrafları, ay sonunda kalacak tutarı görün. Maaş günü ve kuruş hesaplarını iyileştirdik."}]
+            release["releaseNotes"]=[{"language":"tr-TR","text":"Uygun yeni sürümleri artık uygulamayı açtığınızda Google Play üzerinden kontrol edebilirsiniz."},{"language":"en-US","text":"The app now checks Google Play for compatible updates when you open it."}]
         call(edit+"/tracks/"+dest,"PUT",{"track":dest,"releases":[release]})
         if dest=="production":
             call(edit+":validate","POST",{})

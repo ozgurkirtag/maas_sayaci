@@ -7,11 +7,26 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity: FlutterActivity(){
+class MainActivity: FlutterActivity() {
+    private var updates: PlayUpdates? = null
+    override fun onResume() {
+        super.onResume()
+        updates?.resume()
+    }
+    override fun onPause() {
+        updates?.pause()
+        super.onPause()
+    }
+    override fun onDestroy() {
+        updates?.destroy()
+        super.onDestroy()
+    }
+
     private var pending:MethodChannel.Result?=null
     private var payload:String?=null
     override fun configureFlutterEngine(engine:FlutterEngine){
         super.configureFlutterEngine(engine)
+        updates = PlayUpdates(this, engine.dartExecutor.binaryMessenger)
         MethodChannel(engine.dartExecutor.binaryMessenger,"salary/local").setMethodCallHandler { call,result ->
             if(pending!=null){result.error("busy",null,null);return@setMethodCallHandler}
             try {

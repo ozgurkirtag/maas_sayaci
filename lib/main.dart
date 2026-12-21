@@ -1,3 +1,4 @@
+import 'play_updates.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:url_launcher/url_launcher.dart';
@@ -125,7 +126,9 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const MaasSayaciApp());
   if (kReleaseMode && defaultTargetPlatform == TargetPlatform.android) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await PlayUpdates.start(
+          WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'tr');
       ConsentInformation.instance.requestConsentInfoUpdate(
         ConsentRequestParameters(),
         () => ConsentForm.loadAndShowConsentFormIfRequired(refreshAds),
