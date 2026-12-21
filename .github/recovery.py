@@ -21,22 +21,41 @@ def actions(code):
     return [a for a in call(path+'?versionCode='+str(code)).get('recoveryActions',[]) if a['status']!='RECOVERY_STATUS_CANCELED']
 edit='/edits/'+call('/edits',{})['id']
 try:
-    codes=sorted([int(b['versionCode']) for b in call(edit+'/bundles').get('bundles',[]) if 0<int(b['versionCode'])<13])
+    active={int(c) for t in call(edit+'/tracks')['tracks'] for r in t.get('releases',[]) for c in r.get('versionCodes',[])}
+    print('Active tracks excluded',sorted(active))
+    codes=sorted([int(b['versionCode']) for b in call(edit+'/bundles').get('bundles',[]) if int(b['versionCode']) not in active and 0<int(b['versionCode'])<13])
 finally:
     call(edit,method='DELETE')
 print('Older bundles',codes,flush=True)
 if not codes:raise SystemExit('No older bundles')
 target={'versionList':{'versionCodes':list(map(str,codes))},'allUsers':{'isAllUsersRequested':True}}
-for code in reversed(codes):
-    time.sleep(7)
-    found=actions(code)
-    if found:
-        for a in found:print('existing',a['status'],a['targeting'])
-        raise SystemExit('Existing recovery, inspect before proceeding')
-if os.environ['MODE']=='deploy':
-    draft=call(path,{'targeting':target,'remoteInAppUpdate':{'isRemoteInAppUpdateRequested':True}})
-    print('draft',draft['appRecoveryId'],draft['status'],draft.get('targeting'),flush=True)
-    if sorted(map(int,draft['targeting']['versionList']['versionCodes']))!=codes or draft['targeting']['allUsers']!=target['allUsers'] or draft['status']!='RECOVERY_STATUS_DRAFT':raise ValueError('Check target')
-    live()
-    call(path+'/'+draft['appRecoveryId']+':deploy',{})
-    for a in actions(codes[-1]):print('result',a['status'],a['targeting'])
+def verify(a):
+    print('status',a['appRecoveryId'],a['status'],a['targeting'],flush=True)
+    if sorted(map(int,a['targeting']['versionList']['versionCodes']))!=codes or a['targeting']['allUsers']!=target['allUsers']:
+        raise ValueError('Check target')
+    return a
+found=actions(codes[-1])
+if found:
+    recovery,=found
+    verify(recovery)
+elif os.environ['MODE']=='deploy':
+    recovery=verify(call(path,{'targeting':target,'remoteInAppUpdate':{'isRemoteInAppUpdateRequested':True}}))
+else:
+    raise SystemExit()
+if os.environ['MODE']=='inspect':raise SystemExit()
+for attempt in range(12):
+    if recovery['status']=='RECOVERY_STATUS_ACTIVE':break
+    if recovery['status']=='RECOVERY_STATUS_DRAFT':
+        live()
+        call(path+'/'+recovery['appRecoveryId']+':deploy',{})
+        time.sleep(10)
+        result,=actions(codes[-1])
+        verify(result)
+        if result['status']!='RECOVERY_STATUS_ACTIVE':raise RuntimeError('Verify deployment later')
+        break
+    if recovery['status']!='RECOVERY_STATUS_GENERATION_IN_PROGRESS':raise RuntimeError('Check generation')
+    time.sleep(25)
+    result,=actions(codes[-1])
+    if result['appRecoveryId']!=recovery['appRecoveryId']:raise RuntimeError('Unexpected ID')
+    recovery=verify(result)
+else: raise RuntimeError('Generation pending')
