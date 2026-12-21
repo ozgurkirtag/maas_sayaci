@@ -19,31 +19,18 @@ live()
 path='/appRecoveries'
 def actions(code):
     return [a for a in call(path+'?versionCode='+str(code)).get('recoveryActions',[]) if a['status']!='RECOVERY_STATUS_CANCELED']
-edit='/edits/'+call('/edits',{})['id']
-try:
-    active={int(c) for t in call(edit+'/tracks')['tracks'] for r in t.get('releases',[]) for c in r.get('versionCodes',[])}
-    print('Active tracks excluded',sorted(active))
-    codes=sorted([int(b['versionCode']) for b in call(edit+'/bundles').get('bundles',[]) if int(b['versionCode']) not in active and 0<int(b['versionCode'])<13])
-finally:
-    call(edit,method='DELETE')
-print('Older bundles',codes,flush=True)
-if not codes:raise SystemExit('No older bundles')
+codes=[3, 5, 9, 10, 11, 12]
 target={'versionList':{'versionCodes':list(map(str,codes))},'allUsers':{'isAllUsersRequested':True}}
 def verify(a):
     print('status',a['appRecoveryId'],a['status'],a['targeting'],flush=True)
     if sorted(map(int,a['targeting']['versionList']['versionCodes']))!=codes or a['targeting']['allUsers']!=target['allUsers']:
         raise ValueError('Check target')
     return a
-found=actions(codes[-1])
-if found:
-    recovery,=found
-    verify(recovery)
-elif os.environ['MODE']=='deploy':
-    recovery=verify(call(path,{'targeting':target,'remoteInAppUpdate':{'isRemoteInAppUpdateRequested':True}}))
-else:
-    raise SystemExit()
+recovery,=actions(codes[-1])
+if recovery['appRecoveryId']!='4752674962118720507':raise RuntimeError('Unexpected recovery')
+verify(recovery)
 if os.environ['MODE']=='inspect':raise SystemExit()
-for attempt in range(12):
+for attempt in range(20):
     if recovery['status']=='RECOVERY_STATUS_ACTIVE':break
     if recovery['status']=='RECOVERY_STATUS_DRAFT':
         live()
@@ -54,7 +41,7 @@ for attempt in range(12):
         if result['status']!='RECOVERY_STATUS_ACTIVE':raise RuntimeError('Verify deployment later')
         break
     if recovery['status']!='RECOVERY_STATUS_GENERATION_IN_PROGRESS':raise RuntimeError('Check generation')
-    time.sleep(25)
+    time.sleep(45)
     result,=actions(codes[-1])
     if result['appRecoveryId']!=recovery['appRecoveryId']:raise RuntimeError('Unexpected ID')
     recovery=verify(result)
