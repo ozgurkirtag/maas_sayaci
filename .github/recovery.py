@@ -14,7 +14,12 @@ def call(path,body=None,method=None):
 def live():
     rows=[(r['releaseLifecycleState'],[int(x['versionCode']) for x in r.get('activeArtifacts',[])]) for r in call('/tracks/production/releases')['releases']]
     print('production',rows,flush=True)
-    if rows!=[('RELEASE_LIFECYCLE_STATE_PUBLISHED',[13])]:raise RuntimeError('Unexpected production')
+    # A pending review is not evidence of a compatible live release.
+    published=[codes for state,codes in rows if state=='RELEASE_LIFECYCLE_STATE_PUBLISHED']
+    if published not in ([[13]], [[14]]):
+        raise RuntimeError('Unexpected production')
+    if any(code < 13 for _,versions in rows for code in versions):
+        raise RuntimeError('Old production artifact detected')
 live()
 path='/appRecoveries'
 def actions(code):
@@ -30,7 +35,7 @@ recovery,=actions(codes[-1])
 if recovery['appRecoveryId']!='4752674962118720507':raise RuntimeError('Unexpected recovery')
 verify(recovery)
 if os.environ['MODE']=='inspect':raise SystemExit()
-for attempt in range(20):
+for attempt in range(31):
     if recovery['status']=='RECOVERY_STATUS_ACTIVE':break
     if recovery['status']=='RECOVERY_STATUS_DRAFT':
         live()
@@ -41,7 +46,7 @@ for attempt in range(20):
         if result['status']!='RECOVERY_STATUS_ACTIVE':raise RuntimeError('Verify deployment later')
         break
     if recovery['status']!='RECOVERY_STATUS_GENERATION_IN_PROGRESS':raise RuntimeError('Check generation')
-    time.sleep(45)
+    time.sleep(120)
     result,=actions(codes[-1])
     if result['appRecoveryId']!=recovery['appRecoveryId']:raise RuntimeError('Unexpected ID')
     recovery=verify(result)
