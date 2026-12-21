@@ -1,0 +1,133 @@
+name: Offline Android release check
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Android Build run with signed update candidate
+        type: string
+        required: true
+      submit:
+        description: Promote on successful upgrade and fresh installation checks
+        type: boolean
+        default: false
+      priority:
+        description: Play priority
+        type: choice
+        options: ['2', '4', '5']
+        default: '4'
+      sha:
+        description: Optional precomputed digest
+        type: string
+        required: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.verify.outputs.digest }}
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify source workflow and candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ inputs.run }}
+        run: |
+          [[ "$BUILD" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD" > "$RUNNER_TEMP/build.json"
+          jq -e '.head_branch=="main" and .conclusion=="success" and .event=="workflow_dispatch" and .path==".github/workflows/play-wif.yml"' "$RUNNER_TEMP/build.json"
+          buildsha=$(jq -r .head_sha "$RUNNER_TEMP/build.json")
+          git diff --exit-code "$buildsha" HEAD -- lib android platform assets pubspec.yaml pubspec.lock .github/workflows/play-wif.yml
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '50105239390'
+          name: salary-internal-13
+          path: old
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run }}
+          name: salary-internal-14
+          path: new
+      - name: Verify both bundles
+        id: verify
+        env:
+          DIGEST: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          DIGEST=${DIGEST:-$(sha256sum new/app-release.aab | cut -d" " -f1)}
+          [[ "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          echo "9f914f8691591fbe9de0cc5b0fce65bf42b4937b58032d2d27c160b3d238208f  old/app-release.aab" | sha256sum -c -
+          echo "$DIGEST  new/app-release.aab" | sha256sum -c -
+          for x in old new; do jarsigner -verify "$x/app-release.aab" | grep 'jar verified'; done
+          for x in old new; do keytool -printcert -jarfile "$x/app-release.aab" -rfc > "$x.pem"; test -s "$x.pem"; done
+          cmp old.pem new.pem
+          sha256sum new/app-release.aab
+          echo "digest=$(sha256sum new/app-release.aab | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          curl -fsSL --retry 3 https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o tool.jar
+          echo 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  tool.jar' | sha256sum -c -
+      - name: Derive upload-key signed APKs
+        env:
+          KS: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE: ${{ secrets.KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -f "$dir/ks" "$dir/p" "$dir/k"' EXIT
+          printf %s "$KS" | base64 -d > "$dir/ks"
+          printf %s "$STORE" > "$dir/p"
+          printf %s "$KEY" > "$dir/k"
+          for x in old new; do
+            java -jar tool.jar build-apks --bundle="$x/app-release.aab" --output="$x.apks" --mode=universal --ks="$dir/ks" --ks-key-alias="$ALIAS" --ks-pass="file:$dir/p" --key-pass="file:$dir/k"
+            unzip -p "$x.apks" universal.apk > "$x.apk"
+          done
+      - name: Start emulator and test offline
+        run: bash operations/release-device.sh
+      - if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: emulator-previews
+          path: evidence/*.png
+          retention-days: 7
+
+  production:
+    if: inputs.submit && github.run_attempt == 1 && github.actor == github.repository_owner && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run }}
+          name: salary-internal-14
+          path: signed
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/886880840300/locations/global/workloadIdentityPools/github-pool/providers/github
+          service_account: kirtag-play-publisher@kirtag-apps.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+      - run: python3 operations/ship.py
+        env:
+          PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
+          UPDATE_PRIORITY: ${{ inputs.priority }}
+          VERIFIED_SHA: ${{ needs.test.outputs.digest }}
