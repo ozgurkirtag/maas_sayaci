@@ -12,7 +12,14 @@ def shell(*args):
 
 
 def screen():
-    shell("uiautomator", "dump", "/sdcard/salary-window.xml")
+    for attempt in range(2):
+        try:
+            shell("uiautomator", "dump", "/sdcard/salary-window.xml")
+            break
+        except subprocess.TimeoutExpired:
+            if attempt:
+                raise
+            time.sleep(3)
     raw = shell("cat", "/sdcard/salary-window.xml")
     return list(ET.fromstring(raw).iter("node"))
 

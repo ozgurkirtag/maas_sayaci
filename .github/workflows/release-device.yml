@@ -91,8 +91,14 @@ jobs:
             java -jar tool.jar build-apks --bundle="$x/app-release.aab" --output="$x.apks" --mode=universal --ks="$dir/ks" --ks-key-alias="$ALIAS" --ks-pass="file:$dir/p" --key-pass="file:$dir/k"
             unzip -p "$x.apks" universal.apk > "$x.apk"
           done
-      - name: Start emulator and test offline
-        run: bash operations/release-device.sh
+      - run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash operations/release-device.sh
       - if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
